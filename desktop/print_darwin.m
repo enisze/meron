@@ -105,7 +105,21 @@ int printMailDocument(const char *html) {
             }
         }
     };
-    if ([NSThread isMainThread]) print();
-    else dispatch_sync(dispatch_get_main_queue(), print);
+    if ([NSThread isMainThread]) {
+        print();
+        return presented;
+    }
+    // Run on the main run loop rather than the main dispatch queue. A run loop
+    // spun from inside a main-queue block does not drain that queue, and
+    // WebKit delivers navigation and evaluateJavaScript results through it, so
+    // with dispatch_sync the print view never finished loading.
+    dispatch_semaphore_t finished = dispatch_semaphore_create(0);
+    CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
+        print();
+        dispatch_semaphore_signal(finished);
+    });
+    CFRunLoopWakeUp(CFRunLoopGetMain());
+    dispatch_semaphore_wait(finished, DISPATCH_TIME_FOREVER);
+    dispatch_release(finished);
     return presented;
 }
