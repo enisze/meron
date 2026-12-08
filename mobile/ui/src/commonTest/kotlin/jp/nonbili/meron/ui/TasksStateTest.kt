@@ -204,6 +204,34 @@ class TasksStateTest {
             coroutineContext.cancelChildren()
         }
 
+    // Back from a conversation a notification opened lands in the inbox of the
+    // account it arrived for, whatever mailbox or screen was showing before.
+    @Test
+    fun notificationThreadOpensOverItsAccountInbox() =
+        runBlocking {
+            val core = RecordingCore()
+            core.threadMessages = """[{"id":"m1","folder_id":"INBOX","subject":"Hello","from_addr":"ada@example.com","date":7}]"""
+            val state = testState(core, this)
+            state.selectedCoreAccountId = "other"
+            state.selectedCoreFolder = "Archive"
+            state.mailSearch = "rent"
+            state.mailFilter = FilterMode.Unread
+            state.screen = Screen.Kanban
+            state.previousTopScreen = Screen.Kanban
+
+            state.openNotificationThread(NotificationThreadTarget(accountId = "account", folder = "INBOX", threadKey = "thread"))
+            awaitState { state.selectedCoreThread != null }
+
+            assertEquals(TASK_THREAD_ID, state.selectedCoreThread?.id)
+            assertEquals(Screen.Thread, state.screen)
+            assertEquals(Screen.Mail, state.previousTopScreen)
+            assertEquals("account", state.selectedCoreAccountId)
+            assertEquals(INBOX_FOLDER, state.selectedCoreFolder)
+            assertEquals("", state.mailSearch)
+            assertEquals(FilterMode.All, state.mailFilter)
+            coroutineContext.cancelChildren()
+        }
+
     @Test
     fun missingNotificationThreadPerformsOneDirectReadWithoutScanningOrSyncing() =
         runBlocking {

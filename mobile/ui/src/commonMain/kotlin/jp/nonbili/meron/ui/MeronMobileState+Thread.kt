@@ -697,11 +697,11 @@ internal suspend fun MeronMobileState.refreshOpenThreadFor(eventAccount: String)
     runCatching { reloadCurrentThreadMessages() }
 }
 
-/** Opens the conversation a tapped notification names, layered over whatever
- *  the user was looking at: the mailbox behind it keeps its account, folder,
- *  search and filter, so backing out returns to the Mail or Kanban view the tap
- *  interrupted rather than to the notification's own folder. The thread is
- *  opened directly by composite id without searching the mailbox. */
+/** Opens the conversation a tapped notification names, over the inbox of the
+ *  account it arrived for: backing out lands in that account's inbox, not in
+ *  whatever mailbox, Kanban board or screen happened to be showing before the
+ *  tap. The thread is still opened directly by composite id without searching
+ *  the mailbox. */
 internal fun MeronMobileState.openNotificationThread(target: NotificationThreadTarget) {
     if (!coreLoaded) {
         status = coreUnavailableMessage
@@ -711,7 +711,39 @@ internal fun MeronMobileState.openNotificationThread(target: NotificationThreadT
         openNotificationMailbox(target)
         return
     }
+    showNotificationAccountInbox(target.accountId)
     openLinkedThread(notificationThreadId(target.accountId, target.folder, target.threadKey), target.accountId)
+}
+
+/** Puts the inbox of [accountId] behind a conversation a notification is about
+ *  to open. The screen moves to Mail now, before the thread is read, so the
+ *  conversation is laid over that inbox and records Mail as where back leads.
+ *  A search or filter left on the list is cleared: the inbox shows whole. */
+private fun MeronMobileState.showNotificationAccountInbox(accountId: String) {
+    // Before the accounts are listed (a cold start from the notification) the
+    // id is taken on trust; once they are, a removed account is left alone.
+    val accountsListed = coreAccounts.isNotEmpty()
+    if (accountId.isBlank() || (accountsListed && coreAccounts.none { it.id == accountId })) return
+    // Leaving an open conversation as Back would: its unsent reply is saved
+    // while the thread it belongs to is still the selected one.
+    if (screen == Screen.Thread) flushQuickReplyAutosave()
+    val showingInbox =
+        selectedCoreAccountId == accountId &&
+            selectedCoreFolder.equals(INBOX_FOLDER, ignoreCase = true) &&
+            mailSearch.isBlank() &&
+            mailFilter == FilterMode.All &&
+            !mailAttachmentsOnly
+    if (!showingInbox) {
+        mailSearch = ""
+        mailFilter = FilterMode.All
+        mailAttachmentsOnly = false
+        selectCoreMailbox(accountId, INBOX_FOLDER)
+        // Unlisted accounts cannot load a mailbox yet; the startup effect reads
+        // the selected one as soon as they arrive.
+        if (accountsListed) syncCoreThreads(syncFirst = false, syncUnfetched = true)
+    }
+    previousTopScreen = Screen.Mail
+    screen = Screen.Mail
 }
 
 /** A group summary names an account and folder but no conversation, so this one
