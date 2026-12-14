@@ -45,6 +45,30 @@ class AndroidNewMailNotificationTest {
     }
 
     @Test
+    fun childTextShowsAnInvitationsTimeAheadOfTheBody() {
+        val time = "Wed, Dec 17, 2025, 14:00 – 16:30"
+        assertEquals(
+            "Invitation: Planning - $time - Join us",
+            newMailChildText("Invitation: Planning", "Join us", event = time),
+        )
+        assertEquals(
+            "Invitation: Planning\n$time\nJoin us",
+            newMailChildBigText("Invitation: Planning", "Join us", event = time),
+        )
+        // Before the body is cached the time still shows under the subject.
+        assertEquals("Invitation: Planning\n$time", newMailChildBigText("Invitation: Planning", "", event = time))
+    }
+
+    @Test
+    fun eventWithoutAStartShowsNoTime() {
+        assertEquals(
+            NewMailEvent(start = 1_765_976_400, end = 1_765_985_400, allDay = false),
+            newMailEvent(1_765_976_400, 1_765_985_400, false),
+        )
+        assertEquals(null, newMailEvent(0, 0, false))
+    }
+
+    @Test
     fun childTitleFallsBackFromSenderToAccount() {
         assertEquals("Aki", newMailChildTitle("Aki", "me@example.com"))
         assertEquals("me@example.com", newMailChildTitle("  ", "me@example.com"))

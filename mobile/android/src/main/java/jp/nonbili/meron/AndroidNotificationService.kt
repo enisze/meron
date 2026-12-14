@@ -13,6 +13,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import jp.nonbili.meron.shared.accountIdIsRss
 import jp.nonbili.meron.shared.backgroundRefreshSummaryKey
+import jp.nonbili.meron.ui.notificationEventTime
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -33,6 +34,18 @@ data class NewMailItem(
     /** A feed entry's stable key, empty for mail (which has a uid instead).
      *  A feed is one thread, so this is all that tells its entries apart. */
     val itemKey: String = "",
+    /** When the calendar event the mail carries (an invitation, an update, a
+     *  cancellation) takes place; null for any other mail. */
+    val event: NewMailEvent? = null,
+)
+
+/** A calendar event's time as a `mail.newMessages` entry gives it: Unix
+ *  seconds, with an all-day event's bounds at UTC midnights and [end]
+ *  exclusive, the way the invitation card reads them. */
+data class NewMailEvent(
+    val start: Long,
+    val end: Long,
+    val allDay: Boolean,
 )
 
 /** A batch of arrivals for one account: one notification per item, under a
@@ -295,6 +308,7 @@ object AndroidNotificationService {
         groupKey: String,
     ): android.app.Notification {
         val fallback = context.getString(R.string.mobile_android_new_mail_arrived)
+        val eventTime = item.event?.let { notificationEventTime(it.start, it.end, it.allDay) }.orEmpty()
         val title =
             newMailChildTitle(
                 item.from,
@@ -315,11 +329,11 @@ object AndroidNotificationService {
             .Builder(context, MAIL_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_mail)
             .setContentTitle(title)
-            .setContentText(newMailChildText(item.subject, item.preview, fallback))
+            .setContentText(newMailChildText(item.subject, item.preview, fallback, eventTime))
             .setStyle(
                 NotificationCompat
                     .BigTextStyle()
-                    .bigText(newMailChildBigText(item.subject, item.preview, fallback))
+                    .bigText(newMailChildBigText(item.subject, item.preview, fallback, eventTime))
                     .setSummaryText(batch.accountName),
             ).setContentIntent(openAppIntent(context, batch.accountId, batch.folder, item.threadKey))
             // Archive, mark-as-read and delete — whichever of them the user
@@ -831,6 +845,7 @@ fun parseNewMailBatch(detail: JSONObject): NewMailBatch {
                         date = entry.optLong("date"),
                         // optString turns a JSON null into the text "null".
                         code = if (entry.isNull("code")) "" else entry.optString("code"),
+                        event = parseNewMailEvent(entry.optJSONObject("event")),
                     )
                 }
             }
@@ -844,6 +859,7 @@ fun parseNewMailBatch(detail: JSONObject): NewMailBatch {
                     threadKey = detail.optString("threadKey"),
                     date = 0,
                     code = if (detail.isNull("code")) "" else detail.optString("code"),
+                    event = parseNewMailEvent(detail.optJSONObject("event")),
                 ),
             )
         }
@@ -912,25 +928,42 @@ fun newMailChildTitle(
     fallback: String = "New mail",
 ): String = from.trim().ifBlank { accountName.trim().ifBlank { fallback } }
 
+/** An entry's `event`, or null when the mail carries no calendar event (a
+ *  JSON null, which [JSONObject.optJSONObject] reads as null too) or one
+ *  without a start. */
+fun parseNewMailEvent(event: JSONObject?): NewMailEvent? =
+    event?.let { newMailEvent(it.optLong("start"), it.optLong("end"), it.optBoolean("allDay")) }
+
+/** The event an entry names, or null when it has no start to show. */
+fun newMailEvent(
+    start: Long,
+    end: Long,
+    allDay: Boolean,
+): NewMailEvent? = if (start > 0) NewMailEvent(start, end, allDay) else null
+
 /** Collapsed line: subject and the start of the body, the way the shade shows a
- *  message before it is expanded. */
+ *  message before it is expanded. An invitation's [event] time goes between
+ *  them, ahead of the body, so it shows before the line is cut off. */
 fun newMailChildText(
     subject: String,
     preview: String,
     fallback: String = "New mail arrived",
+    event: String = "",
 ): String {
-    val parts = listOf(subject, preview).map { it.trim() }.filter { it.isNotEmpty() }
+    val parts = listOf(subject, event, preview).map { it.trim() }.filter { it.isNotEmpty() }
     return parts.joinToString(" - ").ifBlank { fallback }
 }
 
 /** Expanded body: the subject on its own line above the body snippet, so the
- *  mail is readable without opening the app. */
+ *  mail is readable without opening the app; an invitation's [event] time on
+ *  the line between them. */
 fun newMailChildBigText(
     subject: String,
     preview: String,
     fallback: String = "New mail arrived",
+    event: String = "",
 ): String {
-    val parts = listOf(subject, preview).map { it.trim() }.filter { it.isNotEmpty() }
+    val parts = listOf(subject, event, preview).map { it.trim() }.filter { it.isNotEmpty() }
     return parts.joinToString("\n").ifBlank { fallback }
 }
 
