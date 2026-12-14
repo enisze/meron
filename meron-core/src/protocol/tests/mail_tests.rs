@@ -215,6 +215,66 @@ fn new_messages_detail_is_quiet_inside_quiet_hours() {
 }
 
 #[test]
+fn new_messages_detail_carries_the_time_of_an_invitation() {
+    let data_dir = unique_data_dir("new-messages-event");
+    seed_mobile_account(&data_dir, "me@example.com");
+    let conn = store::open_at(data_dir.join("meron.db")).unwrap();
+    store::ensure_folder(&conn, "me@example.com", "INBOX").unwrap();
+    let invite_header = MessageHeader {
+        uid: 8,
+        subject: "Invitation: Planning".to_string(),
+        from_addr: "boss@example.com".to_string(),
+        date: 400,
+        thread_key: "invite".to_string(),
+        ..Default::default()
+    };
+    let plain_header = MessageHeader {
+        uid: 7,
+        subject: "Lunch?".to_string(),
+        from_addr: "friend@example.com".to_string(),
+        date: 300,
+        thread_key: "plain".to_string(),
+        ..Default::default()
+    };
+    let headers = [invite_header, plain_header];
+    store::upsert_messages(&conn, "me@example.com", "INBOX", &headers).unwrap();
+    let invite = crate::calendar::Invite {
+        method: "request".to_string(),
+        uid: "planning@example.com".to_string(),
+        summary: "Planning".to_string(),
+        start: 1_765_976_400,
+        end: 1_765_985_400,
+        ..Default::default()
+    };
+    let message = crate::parse::Message {
+        subject: "Invitation: Planning".to_string(),
+        body: "Join us".to_string(),
+        invite: Some(invite),
+        ..Default::default()
+    };
+    store::save_cached_message(&conn, "me@example.com", "INBOX", 8, &message).unwrap();
+
+    let detail = crate::mail_model::new_messages_detail(
+        &conn,
+        "me@example.com",
+        "me@example.com",
+        "INBOX",
+        false,
+        &headers,
+    )
+    .unwrap();
+
+    let event = json!({ "start": 1_765_976_400, "end": 1_765_985_400, "allDay": false });
+    assert_eq!(detail["messages"][0]["event"], event);
+    assert!(detail["messages"][1]["event"].is_null());
+    // The top-level fields describe the newest arrival, the invitation here.
+    assert_eq!(detail["event"], event);
+
+    drop(conn);
+    let _ = std::fs::remove_dir_all(data_dir);
+}
+
+#[test]
 fn mobile_new_messages_detail_summarizes_new_unread_inbox_mail() {
     let data_dir = unique_data_dir("new-messages-detail");
     seed_mobile_account(&data_dir, "me@example.com");

@@ -109,6 +109,24 @@ final class IosBackgroundRefreshContractTests: XCTestCase {
         )
     }
 
+    func testBatchCarriesTheTimeOfAnInvitation() throws {
+        let batch = try XCTUnwrap(
+            iosNewMailBatch([
+                "account": "acct",
+                "count": 1,
+                "from": "Ann",
+                "subject": "Invitation: Planning",
+                "event": ["start": 1_765_976_400, "end": 1_765_985_400, "allDay": false],
+            ])
+        )
+        XCTAssertEqual(batch.event, IosNewMailEvent(start: 1_765_976_400, end: 1_765_985_400, allDay: false))
+
+        // Any other mail: the core sends null, or (an older core) nothing.
+        let plain = try XCTUnwrap(iosNewMailBatch(["account": "acct", "count": 1, "event": NSNull()]))
+        XCTAssertNil(plain.event)
+        XCTAssertNil(iosNewMailEvent(["start": 0, "end": 0, "allDay": false]))
+    }
+
     func testBatchRemembersEveryArrivalItAnnounces() throws {
         let mail = try XCTUnwrap(
             iosNewMailBatch([

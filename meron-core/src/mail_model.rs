@@ -29,7 +29,9 @@ pub const NEW_MESSAGES_DETAIL_MAX: usize = 8;
 /// body hasn't been fetched yet contributes an empty `preview` rather than
 /// holding up the event. `code` is the one-time code of a verification mail
 /// (see [`crate::verification_code`]), which clients offer for copying; null
-/// unless the user switched detection on.
+/// unless the user switched detection on. `event` is when the calendar event a
+/// mail carries (an invitation, an update, a cancellation) takes place, see
+/// [`notification_event`]; null for every other mail.
 pub fn new_messages_detail(
     conn: &Connection,
     account_id: &str,
@@ -48,10 +50,10 @@ pub fn new_messages_detail(
             // One read serves the snippet and the code search. Without a
             // cached body the subject alone is searched, which is where
             // "482913 is your code" mails put it anyway.
-            let body = store::get_cached_message(conn, account_id, folder, header.uid)
+            let (body, invite) = store::get_cached_message(conn, account_id, folder, header.uid)
                 .ok()
                 .flatten()
-                .map(|message| message.body)
+                .map(|message| (message.body, message.invite))
                 .unwrap_or_default();
             let preview = crate::parse::preview_of(&body);
             json!({
@@ -68,6 +70,7 @@ pub fn new_messages_detail(
                     .flatten(),
                 "threadKey": store::card_thread_key(header),
                 "date": header.date,
+                "event": notification_event(invite.as_ref()),
             })
         })
         .collect();
@@ -92,11 +95,28 @@ pub fn new_messages_detail(
             .and_then(Value::as_str)
             .unwrap_or_default(),
         "code": messages.first().and_then(|message| message.get("code")).cloned(),
+        "event": messages.first().and_then(|message| message.get("event")).cloned(),
         // Branch-aware card key so a notification tap opens the exact list card
         // the grouping produced.
         "threadKey": store::card_thread_key(latest),
         "messages": messages,
     }))
+}
+
+/// When the event a mail's calendar part describes takes place, for the
+/// notification to show beside the subject: `start` and `end` as Unix seconds
+/// and `allDay`, read the way [`crate::calendar::Invite`] documents them (an
+/// all-day event's bounds are UTC midnights with an exclusive end). Null when
+/// the mail carries no event, or one without a start.
+pub fn notification_event(invite: Option<&crate::calendar::Invite>) -> Value {
+    match invite {
+        Some(invite) if invite.start > 0 => json!({
+            "start": invite.start,
+            "end": invite.end,
+            "allDay": invite.all_day,
+        }),
+        _ => Value::Null,
+    }
 }
 
 /// Sender name for notifications, falling back to the address when the envelope

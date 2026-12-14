@@ -154,6 +154,29 @@ final class IosNotificationContractTests: XCTestCase {
         XCTAssertEqual(selection.wanted, ["meron-reminder:event:new"])
     }
 
+    func testInvitationNotificationShowsTheEventTime() {
+        let time = "Wed, Dec 17, 2025, 14:00 – 16:30"
+        let single = IosNotificationService.notifyNewMailContentForTesting(
+            accountName: "Work",
+            from: "Ann",
+            subject: "Invitation: Planning",
+            count: 1,
+            eventTime: time
+        )
+        XCTAssertEqual(single.body, "Ann: Invitation: Planning\n\(time)")
+
+        // A batch counts its mail; the newest one's event would read as if it
+        // were about all of them.
+        let batch = IosNotificationService.notifyNewMailContentForTesting(
+            accountName: "Work",
+            from: "Ann",
+            subject: "Invitation: Planning",
+            count: 2,
+            eventTime: time
+        )
+        XCTAssertFalse(batch.body.contains(time))
+    }
+
     func testNewMailNotificationRemembersTheMessagesItAnnounced() throws {
         let content = IosNotificationService.notifyNewMailContentForTesting(
             accountName: "Work",

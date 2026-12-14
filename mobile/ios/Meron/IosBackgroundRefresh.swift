@@ -168,7 +168,8 @@ enum IosNotificationService {
         accountId: String = "",
         folder: String = "",
         threadKey: String = "",
-        storeMessages: [IosStoreMessage] = []
+        storeMessages: [IosStoreMessage] = [],
+        eventTime: String = ""
     ) -> UNMutableNotificationContent {
         let content = UNMutableNotificationContent()
         content.title = accountName.isEmpty ? String(localized: "mobile.ios.newMailTitle") : accountName
@@ -180,6 +181,13 @@ enum IosNotificationService {
             content.body = "\(sender): \(messageSubject)"
         } else {
             content.body = messageSubject.isEmpty ? String(localized: "mobile.ios.newMailBodyFallback") : messageSubject
+        }
+        // An invitation's time, on its own line under who sent it about what.
+        // Only for a single mail: the event belongs to the newest arrival, and a
+        // batch's body counts mail rather than naming any one.
+        let time = eventTime.trimmingCharacters(in: .whitespacesAndNewlines)
+        if count <= 1, !time.isEmpty {
+            content.body += "\n\(time)"
         }
         content.sound = .default
         var userInfo: [String: Any] = [:]
@@ -210,7 +218,10 @@ enum IosNotificationService {
             accountId: batch.accountId,
             folder: batch.folder,
             threadKey: batch.threadKey,
-            storeMessages: batch.storeMessages
+            storeMessages: batch.storeMessages,
+            eventTime: batch.event.map {
+                DateFormatKt.notificationEventTime(start: $0.start, end: $0.end, allDay: $0.allDay)
+            } ?? ""
         )
     }
 
@@ -222,7 +233,8 @@ enum IosNotificationService {
         accountId: String = "",
         folder: String = "",
         threadKey: String = "",
-        storeMessages: [IosStoreMessage] = []
+        storeMessages: [IosStoreMessage] = [],
+        eventTime: String = ""
     ) {
         let content = notifyNewMailContentForTesting(
             accountName: accountName,
@@ -232,7 +244,8 @@ enum IosNotificationService {
             accountId: accountId,
             folder: folder,
             threadKey: threadKey,
-            storeMessages: storeMessages
+            storeMessages: storeMessages,
+            eventTime: eventTime
         )
         let request = UNNotificationRequest(
             identifier: "\(iosNewMailNotificationPrefix)\(UUID().uuidString)",
@@ -710,6 +723,32 @@ struct IosNewMailBatch: Equatable {
     /// Every arrival the notification announces, so it can be withdrawn once
     /// they are all read; empty when the detail does not list them all.
     var storeMessages: [IosStoreMessage] = []
+    /// When the calendar event the newest arrival carries takes place; nil
+    /// unless that mail is an invitation (or an update or cancellation of one).
+    var event: IosNewMailEvent? = nil
+}
+
+/// A calendar event's time as a `mail.newMessages` detail gives it: Unix
+/// seconds, with an all-day event's bounds at UTC midnights and `end`
+/// exclusive, the way the invitation card reads them.
+struct IosNewMailEvent: Equatable {
+    let start: Int64
+    let end: Int64
+    let allDay: Bool
+}
+
+/// The detail's `event`, or nil when the mail carries none (JSON null) or one
+/// without a start.
+func iosNewMailEvent(_ value: Any?) -> IosNewMailEvent? {
+    guard let event = value as? [String: Any],
+          let start = (event["start"] as? NSNumber)?.int64Value,
+          start > 0
+    else { return nil }
+    return IosNewMailEvent(
+        start: start,
+        end: (event["end"] as? NSNumber)?.int64Value ?? 0,
+        allDay: event["allDay"] as? Bool ?? false
+    )
 }
 
 /// Read a `new_messages` detail into a batch worth notifying about, or nil when
@@ -730,7 +769,8 @@ func iosNewMailBatch(_ detail: [String: Any]) -> IosNewMailBatch? {
         subject: detail["subject"] as? String ?? "",
         count: count,
         threadKey: detail["threadKey"] as? String ?? "",
-        storeMessages: iosStoreMessages(detail, count: count)
+        storeMessages: iosStoreMessages(detail, count: count),
+        event: iosNewMailEvent(detail["event"])
     )
 }
 

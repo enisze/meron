@@ -140,6 +140,18 @@ internal fun formatEventRange(
     }
 }
 
+/**
+ * When the calendar event a new-mail notification is about takes place, as the
+ * invitation card shows it ("Mon, Dec 15, 2026, 14:00 – 16:30"); empty without
+ * a start. Public because the platform code that posts the notification (the
+ * Android app module, Swift on iOS) builds its text.
+ */
+fun notificationEventTime(
+    start: Long,
+    end: Long,
+    allDay: Boolean,
+): String = formatEventRange(start, end, allDay)
+
 /** Local midnight of the calendar date a UTC midnight [epochSeconds] names. */
 private fun localDateOfUtcDay(
     epochSeconds: Long,
